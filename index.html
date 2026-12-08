@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>누리이음 발주</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#00205B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="누리이음 발주">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #00205B; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; background: #fff; }
+  #push { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); display: none; align-items: center; gap: 10px;
+          background: #00205B; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 16px; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 10; }
+  #push span { flex: 1; }
+  #push button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  #push .on { background: #FFE60D; color: #00205B; }
+  #push .no { background: transparent; color: #fff; font-weight: 400; }
+</style>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+</head>
+<body>
+<iframe id="app" title="누리이음 발주" allow="clipboard-read; clipboard-write"></iframe>
+<div id="push"><span>새 발주·구매완료 알림 받기</span><button class="no" id="push-no">나중에</button><button class="on" id="push-on">알림 켜기</button></div>
+<script>
+  /* ====== 여기 두 줄만 바꾸세요 ====== */
+  const APP_URL = 'https://script.google.com/macros/s/AKfycbzTWKOdI1dHAsN9Ap3PwWMBoHxtH25NaCnJVuXQ1t33M-QeMC43JuSKXGfubFuWtuD_6w/exec';
+  const ONESIGNAL_APP_ID = '899b36ce-48e7-449c-9f17-13a992d0fcb7';
+  /* ================================= */
+
+  document.getElementById('app').src = APP_URL;
+  const scope = location.pathname.replace(/[^/]*$/, '');   // 예: /nuri-po/
+  let who = null;
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function (OneSignal) {
+    await OneSignal.init({ appId: ONESIGNAL_APP_ID, serviceWorkerPath: 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: scope } });
+    const bar = document.getElementById('push');
+    const refresh = () => { bar.style.display = OneSignal.Notifications.permission || localStorage.getItem('po_push_later') === new Date().toDateString() ? 'none' : 'flex'; };
+    document.getElementById('push-on').onclick = async () => { await OneSignal.Notifications.requestPermission(); refresh(); applyTags(); };
+    document.getElementById('push-no').onclick = () => { localStorage.setItem('po_push_later', new Date().toDateString()); refresh(); };
+    OneSignal.Notifications.addEventListener('permissionChange', () => { refresh(); applyTags(); });
+    refresh();
+    window.applyTags = async () => {
+      if (!who) return;
+      try {
+        if (who.staff) await OneSignal.User.addTag('po_staff', who.staff); else await OneSignal.User.removeTag('po_staff');
+        if (who.admin) await OneSignal.User.addTag('po_admin', '1'); else await OneSignal.User.removeTag('po_admin');
+      } catch (e) { console.log('태그 저장 실패', e); }
+    };
+    applyTags();
+  });
+
+  // 앱(구글 앱스크립트)이 알려주는 사용자 이름·선임관리자 여부를 알림 대상에 반영
+  window.addEventListener('message', e => {
+    if (!/\.googleusercontent\.com$|^https:\/\/script\.google\.com$/.test(e.origin)) return;
+    if (!e.data || !e.data.nuriPo) return;
+    who = { staff: String(e.data.staff || ''), admin: !!e.data.admin };
+    if (window.applyTags) window.applyTags();
+  });
+</script>
+</body>
+</html>
