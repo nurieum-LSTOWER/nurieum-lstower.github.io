@@ -18,10 +18,10 @@
           background: #00205B; color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 16px; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 10; }
   #push span { flex: 1; }
   #push button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 16px; font-weight: 700; cursor: pointer; }
-  #push .on { background: #FFE60D; color: #00205B; }
+  #push .on { background: #fff; color: #00205B; }
   #push .no { background: transparent; color: #fff; font-weight: 400; }
 </style>
-<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer onerror="window.__osLoadErr=1"></script>
 </head>
 <body>
 <iframe id="app" title="누리이음 발주" allow="clipboard-read; clipboard-write"></iframe>
@@ -34,14 +34,17 @@
 
   document.getElementById('app').src = APP_URL;
   const scope = location.pathname.replace(/[^/]*$/, '');   // 예: /nuri-po/
-  let who = null;
+  let who = null, initError = '', sdkReady = false, appWin = null, appOrigin = '*';
 
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function (OneSignal) {
-    await OneSignal.init({ appId: ONESIGNAL_APP_ID, serviceWorkerPath: 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: scope } });
+    try {
+      await OneSignal.init({ appId: ONESIGNAL_APP_ID, serviceWorkerPath: 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: scope } });
+      sdkReady = true;
+    } catch (e) { initError = String(e && e.message || e); report(); return; }
     const bar = document.getElementById('push');
     const refresh = () => { bar.style.display = OneSignal.Notifications.permission || localStorage.getItem('po_push_later') === new Date().toDateString() ? 'none' : 'flex'; };
-    document.getElementById('push-on').onclick = async () => { await OneSignal.Notifications.requestPermission(); refresh(); applyTags(); };
+    document.getElementById('push-on').onclick = async () => { await OneSignal.Notifications.requestPermission(); refresh(); applyTags(); setTimeout(report, 1500); };
     document.getElementById('push-no').onclick = () => { localStorage.setItem('po_push_later', new Date().toDateString()); refresh(); };
     OneSignal.Notifications.addEventListener('permissionChange', () => { refresh(); applyTags(); });
     refresh();
@@ -51,15 +54,25 @@
         if (who.staff) await OneSignal.User.addTag('po_staff', who.staff); else await OneSignal.User.removeTag('po_staff');
         if (who.admin) await OneSignal.User.addTag('po_admin', '1'); else await OneSignal.User.removeTag('po_admin');
       } catch (e) { console.log('태그 저장 실패', e); }
+      report();
     };
-    applyTags();
+    window.osStatus = () => ({ permission: !!OneSignal.Notifications.permission, subId: (OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id) || '' });
+    applyTags(); report();
   });
 
+  // 앱 관리 화면에 이 기기 알림 상태 알려주기
+  function report() {
+    if (!appWin) return;
+    const st = sdkReady && window.osStatus ? window.osStatus() : {};
+    try { appWin.postMessage(Object.assign({ nuriPoAck: 1, sdk: sdkReady, initError: initError || (window.__osLoadErr ? '원시그널 스크립트를 불러오지 못했습니다' : ''), staff: who && who.staff, admin: who && who.admin }, st), '*'); } catch (e) {}
+  }
   // 앱(구글 앱스크립트)이 알려주는 사용자 이름·선임관리자 여부를 알림 대상에 반영
   window.addEventListener('message', e => {
     if (!/\.googleusercontent\.com$|^https:\/\/script\.google\.com$/.test(e.origin)) return;
     if (!e.data || !e.data.nuriPo) return;
     who = { staff: String(e.data.staff || ''), admin: !!e.data.admin };
+    appWin = e.source; appOrigin = e.origin;
+    report();
     if (window.applyTags) window.applyTags();
   });
 </script>
